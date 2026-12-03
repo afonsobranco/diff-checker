@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Diff Checker</title>
+  <meta name="description" content="Compare two texts and see exactly what changed: side-by-side or unified, word and character highlights, HTML mode, .patch export. Runs entirely in your browser.">
+  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0e13" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Diff">
+  <script>
+    // Apply the saved theme before first paint.
+    try { const t = localStorage.getItem('diff-checker-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
+  </script>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
+      <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L11 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15l3-3 3 3"/></symbol>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3 13.9 8.1 19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 3v4M17 5h4M5 17v4M3 19h4"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+      <symbol id="i-unfold" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+    </defs>
+  </svg>
+
+  <a class="skip" href="#inA">Skip to the texts</a>
+
+  <header class="top">
+    <a class="brand" href="./" aria-label="Diff Checker, home">
+      <img src="icons/icon.svg" alt="" width="36" height="36">
+      <span>
+        <strong>Diff Checker</strong>
+        <small>Compare two texts, see every change</small>
+      </span>
+    </a>
+    <div class="top-actions">
+      <a class="icon-btn" href="https://afonsobranco.github.io/" title="All tools" aria-label="All tools">
+        <svg class="i"><use href="#i-grid"/></svg>
+      </a>
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch to dark theme">
+        <svg class="i only-light"><use href="#i-moon"/></svg>
+        <svg class="i only-dark"><use href="#i-sun"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <section class="card inputs" aria-labelledby="h-texts">
+      <div class="card-head">
+        <h2 id="h-texts">Texts</h2>
+        <div class="btn-row">
+          <button class="btn ghost" id="exampleBtn" type="button"><svg class="i"><use href="#i-sparkles"/></svg><span>Example</span></button>
+          <button class="btn ghost" id="swapBtn" type="button" title="Swap Original and Changed"><svg class="i"><use href="#i-swap"/></svg><span>Swap</span></button>
+          <button class="btn ghost" id="clearBtn" type="button" title="Clear both texts"><svg class="i"><use href="#i-eraser"/></svg><span>Clear</span></button>
+        </div>
+      </div>
+      <div class="panes">
+        <div class="pane" data-side="a">
+          <div class="pane-head">
+            <label for="inA" class="pane-label"><span class="badge del" aria-hidden="true">−</span>Original</label>
+            <span class="fname" id="nameA"></span>
+            <label class="icon-btn sm file-btn" title="Open a file as Original">
+              <input type="file" id="fileA" class="sr-only" aria-label="Open a file as Original">
+              <svg class="i"><use href="#i-file"/></svg>
+            </label>
+          </div>
+          <textarea id="inA" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="Paste, type or drop the original text…" aria-describedby="metaA"></textarea>
+          <div class="pane-foot" id="metaA">Empty</div>
+          <div class="drop" aria-hidden="true">Drop to load as Original</div>
+        </div>
+        <div class="pane" data-side="b">
+          <div class="pane-head">
+            <label for="inB" class="pane-label"><span class="badge add" aria-hidden="true">+</span>Changed</label>
+            <span class="fname" id="nameB"></span>
+            <label class="icon-btn sm file-btn" title="Open a file as Changed">
+              <input type="file" id="fileB" class="sr-only" aria-label="Open a file as Changed">
+              <svg class="i"><use href="#i-file"/></svg>
+            </label>
+          </div>
+          <textarea id="inB" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="Paste, type or drop the changed text…" aria-describedby="metaB"></textarea>
+          <div class="pane-foot" id="metaB">Empty</div>
+          <div class="drop" aria-hidden="true">Drop to load as Changed</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card opts" aria-label="Comparison options">
+      <div class="opt-row">
+        <div class="opt-group" role="radiogroup" aria-labelledby="lblView">
+          <span class="opt-label" id="lblView">View</span>
+          <div class="seg">
+            <label><input type="radio" name="view" value="split"><span>Side by side</span></label>
+            <label><input type="radio" name="view" value="unified"><span>Unified</span></label>
+          </div>
+        </div>
+        <div class="opt-group" role="radiogroup" aria-labelledby="lblMode">
+          <span class="opt-label" id="lblMode">Highlight</span>
+          <div class="seg">
+            <label><input type="radio" name="mode" value="words"><span>Words</span></label>
+            <label><input type="radio" name="mode" value="chars"><span>Characters</span></label>
+          </div>
+        </div>
+        <div class="opt-group">
+          <label class="opt-label" for="context">Context</label>
+          <select id="context" class="select">
+            <option value="3">3 lines</option>
+            <option value="10">10 lines</option>
+            <option value="25">25 lines</option>
+            <option value="all">All lines</option>
+          </select>
+        </div>
+      </div>
+      <div class="opt-row chips">
+        <label class="chip" title="Ignore leading, trailing and repeated spaces"><input type="checkbox" id="optWs"><span>Ignore whitespace</span></label>
+        <label class="chip"><input type="checkbox" id="optCase"><span>Ignore case</span></label>
+        <label class="chip" title="Changes made only of blank lines are not shown as changes"><input type="checkbox" id="optBlank"><span>Ignore blank lines</span></label>
+        <span class="chip-sep" aria-hidden="true"></span>
+        <label class="chip" title="Pretty-print both sides as HTML first, so only content and attribute changes show"><input type="checkbox" id="optHtml"><span>HTML mode</span></label>
+        <label class="chip" title="Compare only the visible text, with tags removed"><input type="checkbox" id="optText"><span>Visible text only</span></label>
+      </div>
+      <p class="hint" id="htmlHint" hidden>
+        <svg class="i sm"><use href="#i-code"/></svg>
+        <span>Both texts look like HTML.</span>
+        <button class="link-btn" id="htmlHintBtn" type="button">Compare as HTML</button>
+      </p>
+    </section>
+
+    <section class="card result" aria-labelledby="h-result">
+      <div class="res-bar" id="resBar">
+        <h2 id="h-result" class="sr-only">Differences</h2>
+        <div class="nav">
+          <button class="icon-btn sm" id="prevBtn" type="button" title="Previous change (p)" aria-label="Previous change"><svg class="i"><use href="#i-up"/></svg></button>
+          <button class="icon-btn sm" id="nextBtn" type="button" title="Next change (n)" aria-label="Next change"><svg class="i"><use href="#i-down"/></svg></button>
+          <span class="nav-pos" id="navPos">No changes</span>
+        </div>
+        <div class="btn-row">
+          <button class="btn" id="copyBtn" type="button" title="Copy the unified diff as text"><svg class="i"><use href="#i-copy"/></svg><span>Copy diff</span></button>
+          <button class="btn" id="patchBtn" type="button" title="Download a .patch file"><svg class="i"><use href="#i-download"/></svg><span>.patch</span></button>
+        </div>
+      </div>
+      <div class="stats" id="stats" aria-live="polite"></div>
+      <div class="note" id="note" hidden></div>
+      <div class="diff" id="diff">
+        <div class="empty" id="empty">
+          <p><strong>Paste two versions to see what changed.</strong></p>
+          <p>Drop a file onto either box, or try the example.</p>
+          <button class="btn primary" id="exampleBtn2" type="button"><svg class="i"><use href="#i-sparkles"/></svg><span>Load the example</span></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p class="privacy"><svg class="i sm"><use href="#i-lock"/></svg><span>Everything runs in your browser. Nothing is uploaded; your last texts are kept on this device only.</span></p>
+    <p class="foot-row">
+      <label class="check"><input type="checkbox" id="remember"> Remember texts on this device</label>
+      <button class="link-btn" id="forgetBtn" type="button">Clear saved texts</button>
+    </p>
+    <p class="foot-row muted">Keys: <kbd>n</kbd> next change · <kbd>p</kbd> previous · <a href="https://github.com/afonsobranco/diff-checker">Source</a> · <a href="https://afonsobranco.github.io/">More tools</a></p>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
