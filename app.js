@@ -24,7 +24,13 @@ let remember = store.get('remember') !== '0';
 const themeBtn = $('#themeBtn');
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
 const isDark = () => (document.documentElement.dataset.theme || (darkMq.matches ? 'dark' : 'light')) === 'dark';
-function syncThemeBtn() { themeBtn.setAttribute('aria-label', isDark() ? 'Switch to light theme' : 'Switch to dark theme'); }
+const THEME_COLOR = { light: '#f6f7f9', dark: '#0c0e13' };
+function syncThemeBtn() {
+  themeBtn.setAttribute('aria-label', isDark() ? 'Switch to light theme' : 'Switch to dark theme');
+  // The status bar / browser chrome follows the visible theme, not just the system one.
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.content = isDark() ? THEME_COLOR.dark : THEME_COLOR.light;
+}
 themeBtn.addEventListener('click', () => {
   const next = isDark() ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
@@ -38,27 +44,42 @@ syncThemeBtn();
 const toastEl = $('#toast');
 let toastTimer;
 function toast(msg, action) {
-  toastEl.textContent = msg;
+  toastEl.textContent = '';
+  const span = document.createElement('span');
+  span.className = 'toast-msg';
+  span.textContent = msg;
+  toastEl.append(span);
   if (action) {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = action.label;
-    b.addEventListener('click', () => { action.run(); toastEl.classList.remove('show'); });
+    b.addEventListener('click', () => { action.run(); hideToast(); });
     toastEl.append(b);
   }
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), action ? 6000 : 2200);
+  toastTimer = setTimeout(hideToast, action ? 5000 : 4000);
 }
+function hideToast() { clearTimeout(toastTimer); toastEl.classList.remove('show'); }
 
 // ── inputs ─────────────────────────────────────────────────────────────────
 const fmt = n => n.toLocaleString('en-US');
+// Count characters as people do: an emoji is one, not two UTF-16 units.
+function countChars(text) {
+  let n = text.length;
+  for (let i = 0; i < text.length - 1; i++) {
+    const c = text.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) { const d = text.charCodeAt(i + 1); if (d >= 0xdc00 && d <= 0xdfff) { n--; i++; } }
+  }
+  return n;
+}
 function meta(text) {
   if (!text) return 'Empty';
   let lines = 1;
   for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) lines++;
   if (text.endsWith('\n')) lines--;
-  return `${fmt(lines)} line${lines === 1 ? '' : 's'} · ${fmt(text.length)} character${text.length === 1 ? '' : 's'}`;
+  const chars = countChars(text);
+  return `${fmt(lines)} line${lines === 1 ? '' : 's'} · ${fmt(chars)} character${chars === 1 ? '' : 's'}`;
 }
 function syncMeta() {
   $('#metaA').textContent = meta(inA.value);
@@ -220,7 +241,7 @@ function syncControls() {
 const saveOpts = () => store.set('opts', JSON.stringify(opts));
 
 for (const r of document.querySelectorAll('input[name="view"]')) {
-  r.addEventListener('change', () => { opts.view = r.value; saveOpts(); render(); });
+  r.addEventListener('change', () => { opts.view = r.value; saveOpts(); hideToast(); render(); });
 }
 for (const r of document.querySelectorAll('input[name="mode"]')) {
   r.addEventListener('change', () => { opts.mode = r.value; saveOpts(); run(); });
@@ -244,7 +265,11 @@ $('#remember').addEventListener('change', e => {
   else { forget(); toast('Texts will not be saved'); }
 });
 function forget() { store.del('a'); store.del('b'); store.del('names'); }
-$('#forgetBtn').addEventListener('click', () => { forget(); toast('Saved texts removed from this device'); });
+$('#forgetBtn').addEventListener('click', () => {
+  const kept = ['a', 'b', 'names'].map(k => [k, store.get(k)]);
+  forget();
+  toast('Saved texts removed from this device', { label: 'Undo', run: () => { for (const [k, v] of kept) if (v !== null) store.set(k, v); } });
+});
 
 // ── diffing (in a worker) ──────────────────────────────────────────────────
 let worker = null, busy = false, reqId = 0, req = null, model = null, busyTimer;
@@ -331,6 +356,7 @@ function showEmpty() {
   diffEl.innerHTML = '';
   diffEl.append(emptyEl);
   changes = [];
+  curIdx = -1;
   updateNav();
   setActions(false);
 }
@@ -392,6 +418,7 @@ function render() {
   }
   diffEl.innerHTML = `<table class="dt ${unified ? 'uni' : 'sbs'}" style="--lnw:${digits}ch"><caption class="sr-only">${unified ? 'Unified diff' : 'Side-by-side diff'}: removed lines are marked with a minus, added lines with a plus</caption><colgroup>${cols}</colgroup>${head}<tbody>${h}</tbody></table><div class="diff-end"></div>`;
   changes = Array.from(diffEl.querySelectorAll('tr[data-chg]'));
+  curIdx = -1;
   updateNav();
   setActions(s.changes > 0);
 }
@@ -494,9 +521,13 @@ diffEl.addEventListener('click', e => {
 // ── navigation between changes ─────────────────────────────────────────────
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const barH = () => resBar.getBoundingClientRect().height;
+let navTargetY = -1, navLock = 0;
 function scrollToRow(row) {
   const top = window.scrollY + row.getBoundingClientRect().top - barH() - 10;
-  window.scrollTo({ top: Math.max(0, top), behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+  const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  navTargetY = Math.min(Math.max(0, top), max);
+  navLock = performance.now() + 1500; // ignore the scroll events of our own smooth scroll
+  window.scrollTo({ top: navTargetY, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
 }
 function flash(rows) {
   for (const r of rows) {
@@ -515,30 +546,53 @@ function firstBelow(y) {
   return lo;
 }
 const line = () => barH() + 20;
+// Which change is "current". It is set by the buttons (so Next keeps moving even when the page
+// can't scroll any further) and only recomputed from the scroll position when the user scrolls.
+let curIdx = -1;
 function go(dir) {
   if (!changes.length) return;
-  const k = firstBelow(line());
-  let target = dir > 0 ? k : k - 2;
-  if (dir < 0 && k > 0 && changes[k - 1].getBoundingClientRect().top < barH() - 4) target = k - 1;
+  let target;
+  if (curIdx < 0) target = dir > 0 ? Math.max(0, firstBelow(line())) : firstBelow(line()) - 1;
+  else if (dir > 0) target = curIdx + 1;
+  else target = changes[curIdx].getBoundingClientRect().top < barH() - 4 ? curIdx : curIdx - 1;
   if (target >= changes.length) target = 0;
   if (target < 0) target = changes.length - 1;
+  curIdx = target;
   const row = changes[target];
   scrollToRow(row);
   flash(diffEl.querySelectorAll(`tr[data-blk="${row.dataset.blk}"]`));
-  setTimeout(updateNav, reduceMotion.matches ? 0 : 400);
+  updateNav();
 }
+function markCurrent() {
+  for (const r of diffEl.querySelectorAll('tr.cur')) r.classList.remove('cur');
+  if (curIdx >= 0 && changes[curIdx]) for (const r of diffEl.querySelectorAll(`tr[data-blk="${changes[curIdx].dataset.blk}"]`)) r.classList.add('cur');
+}
+const jumpBtn = $('#jumpBtn'), resultEl = $('.result');
+function updateJump() {
+  const show = changes.length > 0 && narrowMq.matches && resultEl.getBoundingClientRect().top > window.innerHeight - 90;
+  jumpBtn.hidden = !show;
+  if (show) $('#jumpTxt').textContent = `See ${plural(changes.length, 'change')}`;
+}
+jumpBtn.addEventListener('click', () => {
+  window.scrollTo({ top: window.scrollY + resultEl.getBoundingClientRect().top - 8, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+});
 function updateNav() {
   const total = changes.length;
   $('#prevBtn').disabled = $('#nextBtn').disabled = !total;
-  if (!total) { navPos.textContent = model ? 'No changes' : 'Nothing to compare'; return; }
-  const cur = firstBelow(line());
-  navPos.textContent = cur ? `Change ${fmt(cur)} of ${fmt(total)}` : plural(total, 'change');
+  updateJump();
+  if (!total) { navPos.textContent = model ? 'No changes' : 'Nothing to compare'; markCurrent(); return; }
+  const ours = performance.now() < navLock || Math.abs(window.scrollY - navTargetY) < 2;
+  if (!ours) curIdx = firstBelow(line()) - 1;
+  navPos.textContent = curIdx >= 0 ? `Change ${fmt(curIdx + 1)} of ${fmt(total)}` : plural(total, 'change');
+  markCurrent();
 }
 let navRaf = 0;
 window.addEventListener('scroll', () => {
   if (navRaf) return;
   navRaf = requestAnimationFrame(() => { navRaf = 0; updateNav(); });
 }, { passive: true });
+window.addEventListener('resize', updateJump);
+narrowMq.addEventListener('change', updateJump);
 $('#prevBtn').addEventListener('click', () => go(-1));
 $('#nextBtn').addEventListener('click', () => go(1));
 document.addEventListener('keydown', e => {
@@ -573,6 +627,18 @@ $('#copyBtn').addEventListener('click', async () => {
   const p = patchText();
   if (!p) { toast('No differences to copy'); return; }
   toast((await copyText(p)) ? 'Unified diff copied' : 'Could not copy');
+});
+const shareBtn = $('#shareBtn');
+const patchFile = p => {
+  const base = (names.a || 'changes').replace(/\.[^.]+$/, '') || 'changes';
+  return new File([p], `${base}.patch`, { type: 'text/plain' });
+};
+try { shareBtn.hidden = !(navigator.canShare && navigator.canShare({ files: [patchFile('x')] })); } catch { shareBtn.hidden = true; }
+shareBtn.addEventListener('click', async () => {
+  const p = patchText();
+  if (!p) { toast('No differences to share'); return; }
+  try { await navigator.share({ files: [patchFile(p)], title: 'Patch' }); }
+  catch (e) { if (e && e.name !== 'AbortError') toast('Could not share'); }
 });
 $('#patchBtn').addEventListener('click', () => {
   const p = patchText();
